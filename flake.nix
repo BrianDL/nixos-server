@@ -47,8 +47,12 @@
         };
       };
 
-      # Helper for services.<name>.imageDrv (dockerTools based, no extra flake inputs).
-      lib.${system}.mkOciImage = oci.mkOciImage;
+      # Helpers for services.server.<name>.imageFile/imageStream (dockerTools
+      # based, no extra flake inputs).
+      lib.${system} = {
+        mkOciImage = oci.mkOciImage;
+        mkOciImageStream = oci.mkOciImageStream;
+      };
 
       formatter.${system} = pkgs.nixfmt-rfc-style;
     };

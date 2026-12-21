@@ -7,6 +7,7 @@
 
 {
   imports = [
+    ../../modules/qubes.nix
     ../../modules/stateless.nix
     ../../modules/netbird.nix
     ../../modules/service.nix
@@ -18,51 +19,61 @@
   system.stateVersion = "25.05";
 
   networking.hostName = lib.mkDefault "server";
-  networking.useDHCP = lib.mkDefault true;
 
-  # NIC name used for outbound NAT of the service containers.
-  # Xen netfront interfaces are normally called eth0; override if `ip -br link` says otherwise.
+  # Guest NIC name. Used for the Qubes static network config and (as
+  # server.qubes.interface) for the NetBird firewall rules. Xen netfront is
+  # normally eth0; check `ip -br link` if your setup differs.
   server.externalInterface = lib.mkDefault "eth0";
+
+  # Stateless tmpfs root with /boot + /nix on root.img (xvda) and /persist on
+  # private.img (xvdb). Set to false to use the legacy single ext4 root.
+  server.stateless.enable = lib.mkDefault true;
+
+  # Qubes HVM guest settings. REPLACE ip/gateway with the values assigned to
+  # this qube (`qvm-ls -n <vm>`): IP is usually 10.137.x.y/32, GATEWAY is the
+  # netvm address (not necessarily 10.137.x.1). Defaults are placeholders.
+  server.qubes = {
+    enable = lib.mkDefault true;
+    ip = lib.mkDefault "10.137.0.50";
+    gateway = lib.mkDefault "10.138.10.1";
+    # nameservers default to Qubes virtual DNS 10.139.1.1 / 10.139.1.2
+  };
 
   time.timeZone = lib.mkDefault "UTC";
 
   # ---------------------------------------------------------------------------
-  # Xen HVM guest
+  # Xen HVM guest kernel / initrd modules
   # ---------------------------------------------------------------------------
-  boot.loader.grub = {
-    enable = true;
-    device = lib.mkDefault "/dev/xvda";
-    useOSProber = false;
-  };
-
   boot.initrd.availableKernelModules = [
-    "xen_blkfront"
-    "xen_netfront"
-    "xen_pcifront"
+    "xen-blkfront"
+    "xen-netfront"
+    "xen-pcifront"
     "xenfs"
     "ext4"
     "sd_mod"
+    "ahci"
+    "sr_mod"
     "virtio_blk"
     "virtio_pci"
     "virtio_net"
   ];
 
   boot.kernelModules = [
-    "xen_blkfront"
-    "xen_netfront"
+    "xen-blkfront"
+    "xen-netfront"
     "tun"
     "wireguard"
+    "fuse"
   ];
-
-  # Serial console for Xen HVM (uncomment if you want kernel/systemd logs on the serial console):
-  # boot.kernelParams = [ "console=tty0" "console=ttyS0,115200n8" ];
 
   # ---------------------------------------------------------------------------
   # Disks
   #
-  # Default: classic persistent root on an ext4 partition labelled `nixos`.
-  # `server.stateless.enable = true` (see modules/stateless.nix) switches to a
-  # tmpfs root with a persistent /persist disk.
+  # Default: stateless tmpfs root (modules/stateless.nix) with:
+  #   /boot, /nix  -> root.img (xvda1 label boot, xvda2 label nix)
+  #   /persist     -> private.img (xvdb, whole-disk ext4 label persist)
+  # `server.stateless.enable = false` falls back to a persistent root on
+  # /dev/disk/by-label/nixos.
   # ---------------------------------------------------------------------------
   fileSystems."/" = lib.mkIf (!config.server.stateless.enable) {
     device = lib.mkDefault "/dev/disk/by-label/nixos";
@@ -95,6 +106,7 @@
   # Headless / minimal
   # ---------------------------------------------------------------------------
   documentation.enable = lib.mkDefault false;
+  services.resolved.enable = true;
 
   environment.systemPackages = with pkgs; [
     curl
@@ -124,8 +136,16 @@
 
   security.sudo.wheelNeedsPassword = false;
 
+  # /home/user is a bind mount from /persist/home/user; make sure the home
+  # directory itself is owned by user after mounting.
+  systemd.tmpfiles.rules = [
+    "d /home/user 0750 user user -"
+  ];
+
   services.openssh = {
     enable = true;
+    # Do not open 22 on all interfaces; modules/netbird.nix opens it on wt0.
+    openFirewall = false;
     settings = {
       PasswordAuthentication = false;
       KbdInteractiveAuthentication = false;

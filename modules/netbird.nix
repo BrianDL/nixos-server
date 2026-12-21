@@ -48,10 +48,17 @@ in
 
   config = lib.mkIf cfg.enable {
     services.netbird.enable = true;
-    services.netbird.clients.default.interface = cfg.interface;
+    services.netbird.ui.enable = false;
+    services.netbird.clients.default = {
+      interface = cfg.interface;
+      hardened = false;
+      openFirewall = true;
+    };
 
-    # Persistent NetBird config lives in /var/lib/netbird (on /persist in stateless mode).
-    networking.firewall.trustedInterfaces = [ cfg.interface ];
+    # Do NOT trust the whole wt0 interface: only explicit ports are exposed
+    # (SSH here, service ports in modules/service.nix). NetBird ACLs remain
+    # the outer access control.
+    networking.firewall.interfaces.${cfg.interface}.allowedTCPPorts = [ 22 ];
 
     boot.kernelModules = [
       "tun"
@@ -82,7 +89,9 @@ in
       };
       script =
         let
-          netbird = lib.getExe pkgs.netbird;
+          # Use the module's wrapper: it sets NB_DAEMON_ADDR/NB_STATE_DIR/NB_CONFIG
+          # so the CLI talks to the daemon with the persisted state directory.
+          netbird = lib.getExe config.services.netbird.clients.default.wrapper;
           mgmtFlag = lib.optionalString (
             cfg.managementUrl != null
           ) "--management-url ${lib.escapeShellArg cfg.managementUrl}";
