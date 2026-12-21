@@ -1,0 +1,6 @@
+# Add your SSH public key(s) here, one per line, BEFORE the first deploy.
+# Example:
+# ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... you@laptop
+#
+# This file is part of the flake inputs and ends up in the Nix store (world
+# readable). Public keys are not secrets; never put private keys here.
