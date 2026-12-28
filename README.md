@@ -38,9 +38,10 @@ docs/implementation-notes.md  what was merged/fixed, deviations, remaining [veri
 3. The guest NIC is `enX0` (Xen netfront with predictable names on recent
    kernels). If `ip -br link` in the guest shows a different name, set
    `server.externalInterface` (default in `hosts/server/default.nix`).
-4. Stateless mode is enabled by default (`server.stateless.enable = true`).
-   Set it to `false` only if you want a legacy single ext4 root labelled
-   `nixos` instead of the Qubes layout below.
+4. Default layout is a **regular persistent ext4 root**: `/` on
+   `/dev/disk/by-label/nixos` (`xvda2`) and `/boot` on `/dev/disk/by-label/boot`
+   (`xvda1`). Stateless tmpfs-root mode is opt-in (`server.stateless.enable = true`,
+   see `modules/stateless.nix`).
 
 No secrets are committed to this repo. Secrets live only on the host (see
 [Secrets](#secrets)).
@@ -90,8 +91,8 @@ qvm-console-dispvm nixos-server
 ```
 
 In the installer shell: load the Xen frontends, configure the static Qubes
-network, partition to the **final Qubes layout** (labels must match
-`modules/stateless.nix`), mount, and install a minimal system.
+network, partition (persistent root: `boot` + `nixos` labels), mount, and
+install a minimal system.
 
 ```sh
 modprobe xen-blkfront xen-netfront
@@ -105,26 +106,27 @@ parted -s /dev/xvda -- mklabel msdos
 parted -s /dev/xvda -- mkpart primary ext4 1MiB 1025MiB
 parted -s /dev/xvda -- mkpart primary ext4 1025MiB 100%
 mkfs.ext4 -L boot /dev/xvda1
-mkfs.ext4 -L nix  /dev/xvda2
-mkfs.ext4 -L persist /dev/xvdb
+mkfs.ext4 -L nixos /dev/xvda2
+mkfs.ext4 -L data /dev/xvdb     # optional data disk (not mounted by default)
 
-mount -t tmpfs none /mnt
-mkdir -p /mnt/{boot,nix,persist}
+mount /dev/xvda2 /mnt
+mkdir -p /mnt/boot
 mount /dev/xvda1 /mnt/boot
-mount /dev/xvda2 /mnt/nix
-mount /dev/xvdb  /mnt/persist
-mkdir -p /mnt/persist/{home/user,var,etc/ssh}
 
 nixos-generate-config --root /mnt
 nano /mnt/etc/nixos/configuration.nix
 nixos-install --root /mnt --no-root-passwd
 ```
 
-In the generated `configuration.nix` add (minimal bootstrap only): static
-networking (same IP/gateway/DNS as above, `useDHCP = false`, `enX0`),
-`services.openssh.enable = true` with your public key (or a password) so you
-can SSH in, `users.users.user` (uid 1000, home `/home/user`, sudo), and
-`nix.settings.experimental-features = [ "nix-command" "flakes" ];`.
+In the generated `configuration.nix` add (minimal bootstrap only):
+`boot.loader.grub.enable = true; boot.loader.grub.device = "/dev/xvda";`,
+Xen kernel/initrd modules + `console=hvc0` + `serial-getty@hvc0`,
+`networking.networkmanager.enable = true;` (or static enX0 networking),
+`services.openssh.enable = true; services.openssh.openFirewall = true;`,
+a user `user` (`initialPassword = "nixos"` for bootstrap, `extraGroups = [ "wheel" ]`,
+passwordless sudo) and `nix.settings.experimental-features = [ "nix-command" "flakes" ];`.
+`services.netbird.enable = true;` + `networking.firewall.interfaces.wt0.allowedTCPPorts = [ 22 ];`
+lets you enroll NetBird right after first boot.
 
 After install: `qvm-shutdown --wait nixos-server; qvm-start nixos-server`
 (no `--cdrom`; SeaBIOS boots GRUB on `xvda`).
@@ -182,23 +184,19 @@ tar -C ~ -cz nixos-server | ssh user@<netbird-ip> 'tar -C ~ -xz'
 # or: scp -r ~/nixos-server user@<netbird-ip>:/home/user/
 ```
 
-Then on the guest (over NetBird SSH) prepare the persistent tree the flake
-config will bind-mount, and switch:
+Then on the guest (over NetBird SSH or console) clone the repo and switch:
 
 ```sh
-sudo mkdir -p /persist/home/user /persist/var/lib
-sudo cp -a ~/nixos-server /persist/home/user/
-sudo cp -a /var/lib/netbird /persist/var/lib/ 2>/dev/null || true
-cd /persist/home/user/nixos-server
-sudo NIX_CONFIG='experimental-features = nix-command flakes' \
-  nixos-rebuild switch --flake .#server-base
+nix shell nixpkgs#git -c git clone https://github.com/BrianDL/nixos-server /home/user/nixos-server
+cd /home/user/nixos-server
+sudo nixos-rebuild switch --flake .#server-base
 ```
 
 This replaces the bootstrap config with `server-base`: declarative NetBird
-(state in `/var/lib/netbird`, now on `/persist/var`), SSH only on `wt0`,
-firewall, weekly GC, etc. The manual NetBird identity is kept because
-`/var/lib/netbird` was copied to `/persist/var/lib/`. Reboot once to confirm
-the stateless tmpfs-root layout comes up cleanly.
+(state in `/var/lib/netbird` on the persistent root), SSH only on `wt0`,
+static `enX0` networking, firewall, weekly GC, etc. The persistent root means
+`/etc`, `/home/user`, `/var` and the repo all survive reboots normally; no
+`/persist` seeding is needed.
 
 What you get:
 
@@ -278,9 +276,8 @@ for private `qvm-volume extend nixos-server:private 10G` then
 (Volumes are thin: virtual size reserves nothing; only written blocks use the
 pool, so extend on demand instead of up front.)
 
-To use the legacy persistent ext4 root instead: set
-`server.stateless.enable = false` and create one ext4 partition labelled
-`nixos`; `/boot` must then be a directory on that root.
+Stateless tmpfs-root mode is opt-in: set `server.stateless.enable = true`
+(see `modules/stateless.nix` for the `boot`/`nix`/`persist` layout).
 
 ---
 
