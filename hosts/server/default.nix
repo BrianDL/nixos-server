@@ -22,8 +22,8 @@
 
   # Guest NIC name. Used for the Qubes static network config and (as
   # server.qubes.interface) for the NetBird firewall rules. Xen netfront is
-  # normally eth0; check `ip -br link` if your setup differs.
-  server.externalInterface = lib.mkDefault "eth0";
+  # normally enX0; check `ip -br link` if your setup differs.
+  server.externalInterface = lib.mkDefault "enX0";
 
   # Regular persistent ext4 root on root.img (xvda2, label `nixos`) with
   # /boot on xvda1 (label `boot`). Set to true only if you want the stateless

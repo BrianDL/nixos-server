@@ -15,8 +15,8 @@ in
 {
   options.server.externalInterface = lib.mkOption {
     type = lib.types.str;
-    default = "eth0";
-    description = "Guest NIC name (Xen netfront is normally eth0). Used for the Qubes static network config.";
+    default = "enX0";
+    description = "Guest NIC name (Xen netfront, normally enX0 with predictable names). Used for the Qubes static network config.";
   };
 
   options.server.qubes = {
@@ -59,14 +59,13 @@ in
       type = lib.types.str;
       default = config.server.externalInterface;
       defaultText = lib.literalExpression "config.server.externalInterface";
-      description = "Guest network interface (Xen netfront is normally eth0).";
+      description = "Guest network interface (Xen netfront, normally enX0).";
     };
   };
 
   config = lib.mkIf cfg.enable {
     # --- Networking (no DHCP on the Qubes PV netfront) ---------------------
     networking.useDHCP = lib.mkForce false;
-    networking.usePredictableInterfaceNames = lib.mkDefault false;
     networking.interfaces.${cfg.interface}.ipv4.addresses = [
       {
         address = cfg.ip;
@@ -115,7 +114,7 @@ in
     };
     boot.loader.timeout = lib.mkDefault 1;
 
-    # NetBird + container NAT: asymmetric routes via wt0/eth0.
+    # NetBird + container NAT: asymmetric routes via wt0/enX0.
     networking.firewall.checkReversePath = lib.mkDefault "loose";
   };
 }

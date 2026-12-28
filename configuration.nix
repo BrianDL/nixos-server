@@ -38,19 +38,19 @@
   };
   swapDevices = [ ];
 
-  # --- Qubes static networking (eth0 = Xen netfront) ------------------------
+  # --- Qubes static networking (enX0 = Xen netfront) ------------------------
   networking.useDHCP = false;
-  networking.usePredictableInterfaceNames = false;
-  networking.interfaces.eth0.ipv4.addresses = [
+  networking.usePredictableInterfaceNames = true;
+  networking.interfaces.enX0.ipv4.addresses = [
     { address = "10.137.0.6"; prefixLength = 32; }
   ];
-  networking.defaultGateway = { address = "10.138.11.162"; interface = "eth0"; };
+  networking.defaultGateway = { address = "10.138.11.162"; interface = "enX0"; };
   networking.nameservers = [ "10.139.1.1" "10.139.1.2" ];
   networking.firewall.checkReversePath = "loose";
   networking.localCommands = ''
-    ip link set eth0 up
-    ip route replace 10.138.11.162 dev eth0 scope link
-    ip route replace default via 10.138.11.162 dev eth0 onlink
+    ip link set enX0 up
+    ip route replace 10.138.11.162 dev enX0 scope link
+    ip route replace default via 10.138.11.162 dev enX0 onlink
   '';
 
   # --- Nix / flakes / packages ----------------------------------------------

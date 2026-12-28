@@ -35,7 +35,7 @@ docs/implementation-notes.md  what was merged/fixed, deviations, remaining [veri
    };
    ```
    DNS defaults to Qubes' virtual resolvers `10.139.1.1` / `10.139.1.2`.
-3. The guest NIC is `eth0` (Xen netfront with predictable names on recent
+3. The guest NIC is `enX0` (Xen netfront with predictable names on recent
    kernels). If `ip -br link` in the guest shows a different name, set
    `server.externalInterface` (default in `hosts/server/default.nix`).
 4. Default layout is a **regular persistent ext4 root**: `/` on
@@ -96,9 +96,9 @@ install a minimal system.
 
 ```sh
 modprobe xen-blkfront xen-netfront
-ip link set eth0 up
-ip addr add 10.137.0.6/32 dev eth0
-ip route add 10.138.11.162 dev eth0
+ip link set enX0 up
+ip addr add 10.137.0.6/32 dev enX0
+ip route add 10.138.11.162 dev enX0
 ip route add default via 10.138.11.162
 echo 'nameserver 10.139.1.1' > /etc/resolv.conf
 
@@ -121,7 +121,7 @@ nixos-install --root /mnt --no-root-passwd
 In the generated `configuration.nix` add (minimal bootstrap only):
 `boot.loader.grub.enable = true; boot.loader.grub.device = "/dev/xvda";`,
 Xen kernel/initrd modules + `console=hvc0` + `serial-getty@hvc0`,
-`networking.networkmanager.enable = true;` (or static eth0 networking),
+`networking.networkmanager.enable = true;` (or static enX0 networking),
 `services.openssh.enable = true; services.openssh.openFirewall = true;`,
 a user `user` (`initialPassword = "nixos"` for bootstrap, `extraGroups = [ "wheel" ]`,
 passwordless sudo) and `nix.settings.experimental-features = [ "nix-command" "flakes" ];`.
@@ -194,7 +194,7 @@ sudo nixos-rebuild switch --flake .#server-base
 
 This replaces the bootstrap config with `server-base`: declarative NetBird
 (state in `/var/lib/netbird` on the persistent root), SSH only on `wt0`,
-static `eth0` networking, firewall, weekly GC, etc. The persistent root means
+static `enX0` networking, firewall, weekly GC, etc. The persistent root means
 `/etc`, `/home/user`, `/var` and the repo all survive reboots normally; no
 `/persist` seeding is needed.
 
@@ -403,9 +403,9 @@ Layout generated per service:
 - Podman container via `virtualisation.oci-containers` (`podman-<name>.service`)
   with `--network=host`, so it binds directly on the NixOS container's `eth0`;
   outer `forwardPorts` publishes `host -> container` ports
-- host NAT masquerades `10.233.0.0/16` on **all** egress (`eth0` and `wt0`;
+- host NAT masquerades `10.233.0.0/16` on **all** egress (`enX0` and `wt0`;
   `externalInterface` intentionally null), so containers can pull images and
-  reach NetBird peers, while Qubes antispoof still sees the qube IP on `eth0`
+  reach NetBird peers, while Qubes antispoof still sees the qube IP on `enX0`
 - host firewall: `wt0` allows 22 + every service port explicitly (no
   `trustedInterfaces`); other interfaces drop new inbound forwarding to the
   container subnet unless `exposePublicly = true`
