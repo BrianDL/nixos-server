@@ -4,3 +4,5 @@
 #
 # This file is part of the flake inputs and ends up in the Nix store (world
 # readable). Public keys are not secrets; never put private keys here.
+
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC2gArtet9W7D1ryyAfutlyhyAqsflugt6O/C6zWxo4P acid@example.com
