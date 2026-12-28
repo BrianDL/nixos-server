@@ -25,10 +25,9 @@
   # normally eth0; check `ip -br link` if your setup differs.
   server.externalInterface = lib.mkDefault "enX0";
 
-  # Regular persistent ext4 root on root.img (xvda2, label `nixos`) with
-  # /boot on xvda1 (label `boot`). Set to true only if you want the stateless
-  # tmpfs-root layout (see modules/stateless.nix).
-  server.stateless.enable = lib.mkDefault false;
+  # Stateless tmpfs root with /boot + /nix on root.img (xvda) and /persist on
+  # private.img (xvdb). Set to false to use the legacy single ext4 root.
+  server.stateless.enable = lib.mkDefault true;
 
   # Qubes HVM guest settings. REPLACE ip/gateway with the values assigned to
   # this qube (`qvm-ls -n <vm>`): IP is usually 10.137.x.y/32, GATEWAY is the
@@ -70,18 +69,15 @@
   # ---------------------------------------------------------------------------
   # Disks
   #
-  # Default: persistent ext4 root (label `nixos`) on xvda2, /boot (label
-  # `boot`) on xvda1. With `server.stateless.enable = true` (optional), / is a
-  # tmpfs and /boot + /nix live on xvda1/xvda2 with /persist on xvdb.
+  # Default: stateless tmpfs root (modules/stateless.nix) with:
+  #   /boot, /nix  -> root.img (xvda1 label boot, xvda2 label nix)
+  #   /persist     -> private.img (xvdb, whole-disk ext4 label persist)
+  # `server.stateless.enable = false` falls back to a persistent root on
+  # /dev/disk/by-label/nixos.
   # ---------------------------------------------------------------------------
   fileSystems."/" = lib.mkIf (!config.server.stateless.enable) {
     device = lib.mkDefault "/dev/disk/by-label/nixos";
     fsType = lib.mkDefault "ext4";
-  };
-  fileSystems."/boot" = lib.mkIf (!config.server.stateless.enable) {
-    device = lib.mkDefault "/dev/disk/by-label/boot";
-    fsType = lib.mkDefault "ext4";
-    neededForBoot = true;
   };
 
   swapDevices = [ ];
