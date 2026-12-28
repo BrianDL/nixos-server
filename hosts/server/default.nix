@@ -135,7 +135,8 @@
     home = "/home/user";
     createHome = true;
     extraGroups = [ "wheel" ];
-    # Public keys only (not secrets). Add your key(s) to keys/authorized_keys in this repo.
+    # Unused while OpenSSH is disabled (NetBird SSH authenticates via SSO).
+    # Kept so `ssh` works again if OpenSSH is ever re-enabled.
     openssh.authorizedKeys.keyFiles = [ ../../keys/authorized_keys ];
   };
 
@@ -147,16 +148,11 @@
     "d /home/user 0750 user user -"
   ];
 
-  services.openssh = {
-    enable = true;
-    # Do not open 22 on all interfaces; modules/netbird.nix opens it on wt0.
-    openFirewall = false;
-    settings = {
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
-      PermitRootLogin = "no";
-    };
-  };
+  # SSH is served by NetBird's embedded SSH server (enabled in
+  # modules/netbird.nix), not by OpenSSH. OpenSSH is disabled so it does not
+  # bind port 22; port 22 is exposed only on the NetBird interface (wt0) and
+  # access is governed by NetBird ACLs + SSO.
+  services.openssh.enable = false;
 
   # NetBird + service containers are configured through the modules above.
 }

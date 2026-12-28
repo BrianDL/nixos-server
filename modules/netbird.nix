@@ -53,6 +53,13 @@ in
       interface = cfg.interface;
       hardened = false;
       openFirewall = true;
+      # Embedded NetBird SSH server replaces OpenSSH (which is disabled in the
+      # host config). Auth is NetBird SSO/JWT, not SSH keys.
+      config = {
+        ServerSSHAllowed = true;
+        EnableSSHRoot = true;
+        EnableSSHSFTP = true;
+      };
     };
 
     # Do NOT trust the whole wt0 interface: only explicit ports are exposed
