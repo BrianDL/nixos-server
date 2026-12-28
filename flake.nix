@@ -25,6 +25,13 @@
         # Step 1: headless host + NetBird only (no services yet).
         server-base = mkHost [ ];
 
+        # Same as server-base but with a temporary root password ("nixos") for
+        # the first install/console fallback. Use this for nixos-install, then
+        # switch to `server-base` to remove the password.
+        server-base-bootstrap = mkHost [
+          ({ ... }: { users.users.root.initialPassword = "nixos"; })
+        ];
+
         # Step 2+: host + Forgejo (and any further service modules).
         server = mkHost [ ./services/forgejo.nix ];
       };

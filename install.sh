@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Install a normal (persistent-root) NixOS onto the Qubes HVM disk from the
-# live ISO. WIPES /dev/xvda (root.img). Run as root from the live ISO:
+# Install the repo's NixOS configuration (server-base-bootstrap, same as
+# server-base + temporary root password "nixos") onto the Qubes HVM disk from
+# the live ISO. WIPES /dev/xvda (root.img).
+#
+# Run as root from the live ISO with the repo checked out and network up:
 #   sudo ./install.sh
-# Assumes: live ISO network is up; repo checked out with configuration.nix.
+# Optional: NETBIRD_SETUP_KEY=xxxx sudo ./install.sh  (pre-seeds auto-enroll)
 set -euo pipefail
 
 if [[ ${EUID} -ne 0 ]]; then
@@ -14,14 +17,12 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DISK=${DISK:-/dev/xvda}
 BOOT_END=${BOOT_END:-1025MiB}
 MNT=${MNT:-/mnt}
-CONFIG=${CONFIG:-"$SCRIPT_DIR/configuration.nix"}
+FLAKE_ATTR=${FLAKE_ATTR:-server-base-bootstrap}
 
-[[ -f $CONFIG ]] || { echo "missing $CONFIG" >&2; exit 1; }
+[[ -f $SCRIPT_DIR/flake.nix ]] || { echo "flake.nix not found in $SCRIPT_DIR" >&2; exit 1; }
 [[ -b $DISK ]] || { echo "missing block device $DISK" >&2; exit 1; }
 
-part() {  # partition device path: /dev/xvda + 1 -> /dev/xvda1
-  if [[ $DISK =~ [0-9]$ ]]; then echo "${DISK}p$1"; else echo "${DISK}$1"; fi
-}
+part() { if [[ $DISK =~ [0-9]$ ]]; then echo "${DISK}p$1"; else echo "${DISK}$1"; fi; }
 BOOT_PART=$(part 1)
 ROOT_PART=$(part 2)
 
@@ -47,14 +48,20 @@ mkdir -p "$MNT/boot"
 mount "$BOOT_PART" "$MNT/boot"
 chmod 755 "$MNT"
 
-echo "==> generating hardware-configuration.nix"
-nixos-generate-config --root "$MNT"
+echo "==> copying repo to $MNT/etc/nixos/nixos-server"
+mkdir -p "$MNT/etc/nixos"
+cp -a "$SCRIPT_DIR" "$MNT/etc/nixos/nixos-server"
 
-echo "==> installing configuration.nix"
-cp "$CONFIG" "$MNT/etc/nixos/configuration.nix"
+if [[ -n ${NETBIRD_SETUP_KEY:-} ]]; then
+  echo "==> seeding NetBird setup key"
+  mkdir -p "$MNT/home/user/netbird"
+  printf '%s\n' "$NETBIRD_SETUP_KEY" > "$MNT/home/user/netbird/setup-key"
+  chown -R 1000:1000 "$MNT/home/user"
+  chmod 600 "$MNT/home/user/netbird/setup-key"
+fi
 
-echo "==> nixos-install"
-nixos-install --root "$MNT" --no-root-passwd
+echo "==> nixos-install --flake $SCRIPT_DIR#$FLAKE_ATTR"
+nixos-install --root "$MNT" --flake "$SCRIPT_DIR#$FLAKE_ATTR" --no-root-passwd
 
 echo "==> install complete; powering off"
 poweroff
