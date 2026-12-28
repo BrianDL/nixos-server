@@ -47,11 +47,6 @@
   networking.defaultGateway = { address = "10.138.11.162"; interface = "enX0"; };
   networking.nameservers = [ "10.139.1.1" "10.139.1.2" ];
   networking.firewall.checkReversePath = "loose";
-  networking.localCommands = ''
-    ip link set enX0 up
-    ip route replace 10.138.11.162 dev enX0 scope link
-    ip route replace default via 10.138.11.162 dev enX0 onlink
-  '';
 
   # --- Nix / flakes / packages ----------------------------------------------
   nix.settings = {
