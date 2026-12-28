@@ -19,6 +19,7 @@
   system.stateVersion = "25.05";
 
   networking.hostName = lib.mkDefault "server";
+  console.keyMap = lib.mkDefault "es";
 
   # Guest NIC name. Used for the Qubes static network config and (as
   # server.qubes.interface) for the NetBird firewall rules. Xen netfront is

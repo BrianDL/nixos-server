@@ -6,6 +6,7 @@
 {
   system.stateVersion = "26.11";
   networking.hostName = "server";
+  console.keyMap = "es";
 
   # --- Qubes HVM boot: own GRUB (SeaBIOS/MBR), Xen PV drivers, hvc0 console --
   boot.loader.grub.enable = true;
