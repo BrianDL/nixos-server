@@ -30,14 +30,14 @@ docs/implementation-notes.md  what was merged/fixed, deviations, remaining [veri
    ```nix
    server.qubes = {
      enable = true;
-     ip = "10.137.0.50";      # from `qvm-ls -n nixos-server` (usually /32)
-     gateway = "10.138.10.87"; # netvm address, NOT necessarily 10.137.x.1
+     ip = "10.137.0.6";       # from `qvm-ls -n nixos-server` (usually /32)
+     gateway = "10.138.11.162"; # netvm address, NOT necessarily 10.137.x.1
    };
    ```
-   The defaults in the repo are placeholders. DNS defaults to Qubes' virtual
-   resolvers `10.139.1.1` / `10.139.1.2`.
-3. The guest NIC is assumed to be `eth0` (Xen netfront). If `ip -br link` in
-   the guest shows a different name, set `server.externalInterface`.
+   DNS defaults to Qubes' virtual resolvers `10.139.1.1` / `10.139.1.2`.
+3. The guest NIC is `enX0` (Xen netfront with predictable names on recent
+   kernels). If `ip -br link` in the guest shows a different name, set
+   `server.externalInterface` (default in `hosts/server/default.nix`).
 4. Stateless mode is enabled by default (`server.stateless.enable = true`).
    Set it to `false` only if you want a legacy single ext4 root labelled
    `nixos` instead of the Qubes layout below.
@@ -47,63 +47,67 @@ No secrets are committed to this repo. Secrets live only on the host (see
 
 ---
 
-## Step 0 — create the Qubes HVM qube (dom0 + installer)
+## Step 0 — create the Qubes HVM qube and bootstrap NixOS + NetBird by hand
 
-Run in **dom0** (as root/admin):
+The first install is done entirely from the qube's console — **no repo files
+are needed in the guest yet**. Once NetBird is running there, the repo is
+copied in over NetBird SSH (Step 1) and switched to declaratively.
+
+### 0a. dom0 — create the qube
 
 ```sh
 qvm-create --class StandaloneVM --label red \
-  --property virt_mode=hvm --property kernel='' nixos-server
-qvm-volume extend nixos-server:root 40G
-qvm-volume extend nixos-server:private 100G
-qvm-prefs nixos-server memory 8192
-qvm-prefs nixos-server maxmem 0          # disable balancing for HVM w/ own kernel
-qvm-prefs nixos-server vcpus 4
-qvm-prefs nixos-server netvm sys-firewall
-qvm-prefs nixos-server autostart true
-qvm-prefs nixos-server shutdown_timeout 180
-qvm-prefs nixos-server ip 10.137.0.50    # optional; or use auto IP
+  --property virt_mode=hvm --property kernel='' \
+  --property netvm=sys-firewall --property memory=8192 --property maxmem=0 \
+  --property vcpus=4 --property autostart=true --property shutdown_timeout=180 \
+  --property ip=10.137.0.6 nixos-server
 qvm-features nixos-server qrexec ''      # no Qubes agent in guest
-qvm-ls -n nixos-server                   # record IP and GATEWAY -> server.qubes.*
-# after install (keeps it headless; keep VGA during ISO install):
-# qvm-features nixos-server video-model none
-# optional snapshot history:
-# qvm-volume config nixos-server:private revisions_to_keep 2
+qvm-volume extend nixos-server:root 20G
+# private stays small; extend later only when services need it
+# (volumes are thin: the virtual size does not reserve pool space, but keep
+#  it modest; used blocks are what consume the pool)
+qvm-ls -n nixos-server                   # record IP and GATEWAY -> default.nix
+qvm-features nixos-server video-model none
 ```
+
+If GATEWAY is blank for a halted qube, `qvm-start nixos-server` once, read
+`qvm-ls -n nixos-server`, then `qvm-shutdown --wait nixos-server`.
+(An already-created `nixos-server` qube only needs the `qvm-volume extend`
+line if its root is smaller than ~20G.)
 
 `kernel=''` + `virt_mode=hvm` is required: the qube boots its own NixOS kernel
 and GRUB from `root.img` (`/dev/xvda`); Qubes' default dom0 kernel cannot boot
 NixOS. Do **not** install `qubes-guest`/qrexec tools; manage the qube over SSH
-via NetBird and the Xen PV console (`qvm-console-dispvm nixos-server` or
+(via NetBird) and the Xen PV console (`qvm-console-dispvm nixos-server` or
 `qvm-console`, serial log in dom0
 `/var/log/xen/console/guest-nixos-server.log`).
 
-Boot the NixOS minimal ISO from another qube (never copy untrusted data to
-dom0):
+### 0b. boot the NixOS minimal ISO and install (console only)
 
 ```sh
-qvm-start nixos-server --cdrom=work:/home/user/nixos-minimal.iso
+qvm-start nixos-server --cdrom=<vm>:/home/user/nixos-minimal.iso
+qvm-console-dispvm nixos-server
 ```
 
-In the installer shell, load the Xen frontends (the stock ISO initrd lacks
-them), configure the static Qubes network, then partition and install:
+In the installer shell: load the Xen frontends, configure the static Qubes
+network, partition to the **final Qubes layout** (labels must match
+`modules/stateless.nix`), mount, and install a minimal system.
 
 ```sh
 modprobe xen-blkfront xen-netfront
-ip addr add 10.137.0.50/32 dev eth0
-ip route add <gateway> dev eth0
-ip route add default via <gateway>
+ip link set enX0 up
+ip addr add 10.137.0.6/32 dev enX0
+ip route add 10.138.11.162 dev enX0
+ip route add default via 10.138.11.162
 echo 'nameserver 10.139.1.1' > /etc/resolv.conf
 
-# Qubes disk layout (MBR for SeaBIOS; labels must match modules/stateless.nix):
 parted -s /dev/xvda -- mklabel msdos
 parted -s /dev/xvda -- mkpart primary ext4 1MiB 1025MiB
 parted -s /dev/xvda -- mkpart primary ext4 1025MiB 100%
 mkfs.ext4 -L boot /dev/xvda1
 mkfs.ext4 -L nix  /dev/xvda2
-mkfs.ext4 -L persist /dev/xvdb     # private.img, whole-disk filesystem
+mkfs.ext4 -L persist /dev/xvdb
 
-# Install with the same tmpfs-root layout:
 mount -t tmpfs none /mnt
 mkdir -p /mnt/{boot,nix,persist}
 mount /dev/xvda1 /mnt/boot
@@ -111,16 +115,36 @@ mount /dev/xvda2 /mnt/nix
 mount /dev/xvdb  /mnt/persist
 mkdir -p /mnt/persist/{home/user,var,etc/ssh}
 
-# Copy/clone this repo to /mnt/home/user/nixos-server, then:
-nixos-install --root /mnt --flake /mnt/home/user/nixos-server#server-base --no-root-passwd
+nixos-generate-config --root /mnt
+nano /mnt/etc/nixos/configuration.nix
+nixos-install --root /mnt --no-root-passwd
 ```
 
-(`server-base` = step 1 config. `user` gets no password; access is SSH-key only,
-so make sure `keys/authorized_keys` contains your key.)
+In the generated `configuration.nix` add (minimal bootstrap only): static
+networking (same IP/gateway/DNS as above, `useDHCP = false`, `enX0`),
+`services.openssh.enable = true` with your public key (or a password) so you
+can SSH in, `users.users.user` (uid 1000, home `/home/user`, sudo), and
+`nix.settings.experimental-features = [ "nix-command" "flakes" ];`.
 
-After install: `qvm-shutdown nixos-server; qvm-start nixos-server` (no
-`--cdrom`; SeaBIOS boots GRUB on `xvda`). Then optionally
-`qvm-features nixos-server video-model none`.
+After install: `qvm-shutdown --wait nixos-server; qvm-start nixos-server`
+(no `--cdrom`; SeaBIOS boots GRUB on `xvda`).
+
+### 0c. manually get NetBird running in the guest
+
+On the guest console (or `ssh user@10.137.0.6`), install and enroll NetBird
+without any repo files — e.g.:
+
+```sh
+sudo nix profile add nixpkgs#netbird    # or: nix-env -iA nixpkgs.netbird
+sudo netbird service install && sudo netbird service start   # if not auto-started
+sudo netbird up --setup-key <NETBIRD_SETUP_KEY>
+netbird status
+ip -br addr show wt0
+```
+
+(self-hosted: add `--management-url https://netbird.example.com`).
+End state: guest reachable over the NetBird mesh as `user@<netbird-ip>` with
+SSH. From this point the repo is copied in over NetBird SSH — see Step 1.
 
 ### Qubes firewall
 
@@ -148,13 +172,33 @@ IP on 3000/2222.
 
 ---
 
-## Step 1 — deploy headless host + NetBird (`server-base`)
+## Step 1 — copy repo over NetBird SSH and switch to `server-base`
 
-On the host (or via `nixos-rebuild --target-host`):
+Once the guest is reachable over NetBird (`user@<netbird-ip>`), from this
+machine (the AppVM holding this repo):
 
 ```sh
-sudo nixos-rebuild switch --flake .#server-base
+tar -C ~ -cz nixos-server | ssh user@<netbird-ip> 'tar -C ~ -xz'
+# or: scp -r ~/nixos-server user@<netbird-ip>:/home/user/
 ```
+
+Then on the guest (over NetBird SSH) prepare the persistent tree the flake
+config will bind-mount, and switch:
+
+```sh
+sudo mkdir -p /persist/home/user /persist/var/lib
+sudo cp -a ~/nixos-server /persist/home/user/
+sudo cp -a /var/lib/netbird /persist/var/lib/ 2>/dev/null || true
+cd /persist/home/user/nixos-server
+sudo NIX_CONFIG='experimental-features = nix-command flakes' \
+  nixos-rebuild switch --flake .#server-base
+```
+
+This replaces the bootstrap config with `server-base`: declarative NetBird
+(state in `/var/lib/netbird`, now on `/persist/var`), SSH only on `wt0`,
+firewall, weekly GC, etc. The manual NetBird identity is kept because
+`/var/lib/netbird` was copied to `/persist/var/lib/`. Reboot once to confirm
+the stateless tmpfs-root layout comes up cleanly.
 
 What you get:
 
@@ -227,9 +271,12 @@ Bind mounts: `/home/user -> /persist/home/user`, `/var -> /persist/var`.
 
 `qvm-volume revert nixos-server:root` rolls back kernel + system + Nix store
 together; `qvm-volume revert nixos-server:private` rolls back data only.
-Resize without Qubes tools: `qvm-volume extend nixos-server:root 60G` then in
-the guest `growpart /dev/xvda 2 && resize2fs /dev/xvda2`; for private
-`qvm-volume extend nixos-server:private 200G` then `resize2fs /dev/xvdb`.
+Resize without Qubes tools: `qvm-volume extend nixos-server:root 30G` (absolute
+target size) then in the guest `growpart /dev/xvda 2 && resize2fs /dev/xvda2`;
+for private `qvm-volume extend nixos-server:private 10G` then
+`resize2fs /dev/xvdb`.
+(Volumes are thin: virtual size reserves nothing; only written blocks use the
+pool, so extend on demand instead of up front.)
 
 To use the legacy persistent ext4 root instead: set
 `server.stateless.enable = false` and create one ext4 partition labelled

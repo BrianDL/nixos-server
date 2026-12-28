@@ -23,7 +23,7 @@
   # Guest NIC name. Used for the Qubes static network config and (as
   # server.qubes.interface) for the NetBird firewall rules. Xen netfront is
   # normally eth0; check `ip -br link` if your setup differs.
-  server.externalInterface = lib.mkDefault "eth0";
+  server.externalInterface = lib.mkDefault "enX0";
 
   # Stateless tmpfs root with /boot + /nix on root.img (xvda) and /persist on
   # private.img (xvdb). Set to false to use the legacy single ext4 root.
@@ -34,8 +34,8 @@
   # netvm address (not necessarily 10.137.x.1). Defaults are placeholders.
   server.qubes = {
     enable = lib.mkDefault true;
-    ip = lib.mkDefault "10.137.0.50";
-    gateway = lib.mkDefault "10.138.10.1";
+    ip = lib.mkDefault "10.137.0.6";
+    gateway = lib.mkDefault "10.138.11.162";
     # nameservers default to Qubes virtual DNS 10.139.1.1 / 10.139.1.2
   };
 
