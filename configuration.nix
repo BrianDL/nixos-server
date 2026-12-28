@@ -47,6 +47,11 @@
   networking.defaultGateway = { address = "10.138.11.162"; interface = "eth0"; };
   networking.nameservers = [ "10.139.1.1" "10.139.1.2" ];
   networking.firewall.checkReversePath = "loose";
+  networking.localCommands = ''
+    ip link set eth0 up
+    ip route replace 10.138.11.162 dev eth0 scope link
+    ip route replace default via 10.138.11.162 dev eth0 onlink
+  '';
 
   # --- Nix / flakes / packages ----------------------------------------------
   nix.settings = {
